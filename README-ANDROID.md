@@ -4,7 +4,7 @@ The Android app lets multiple phones send text and compressed photos over one ph
 
 ## Get the app without Android Studio
 
-The previously published APK is [available here](https://github.com/gowthamg172008-bit/MeshTalk/releases/download/v1.1.0-hotspot/app-debug.apk), but it uses the older one-to-one IP-address flow. The group-keyword changes in this source need a new APK build before they can be used on phones.
+Download the keyword-group test APK directly: [app-debug.apk](https://github.com/gowthamg172008-bit/MeshTalk/releases/download/v1.2.0-keyword-groups/app-debug.apk). Install this same APK on every phone. If you previously installed an older MeshTalk test APK, uninstall it first.
 
 GitHub Actions also builds a debug APK after Android source changes. To get a newer build, open the repository's [Actions page](https://github.com/gowthamg172008-bit/MeshTalk/actions/workflows/android-apk.yml), choose the latest successful **Build Android APK** run, and download the `meshtalk-debug-apk` artifact. Extract the ZIP to get `app-debug.apk`.
 
