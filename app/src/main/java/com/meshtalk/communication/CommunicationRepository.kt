@@ -3,12 +3,14 @@ package com.meshtalk.communication
 class CommunicationRepository(val transport: CommunicationTransport) {
     val connection = transport.connection
     val events = transport.events
-    val localAddresses = transport.localAddresses
+    val participants = transport.participants
     val isHosting = transport.isHosting
+    val groupKeyword = transport.groupKeyword
 
     fun startListening() = transport.startListening()
-    fun refreshLocalAddresses() = transport.refreshLocalAddresses()
-    suspend fun connect(address: String) = transport.connect(address)
+    suspend fun createGroup(keyword: String) = transport.createGroup(keyword)
+    suspend fun joinGroup(keyword: String) = transport.joinGroup(keyword)
+    suspend fun reconnect() = transport.reconnect()
     suspend fun sendMessage(id: String, text: String, timestamp: Long) =
         transport.sendMessage(id, text, timestamp)
     suspend fun sendImage(id: String, fileName: String, mimeType: String, bytes: ByteArray, timestamp: Long) =

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,9 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.input.KeyboardType
 import com.meshtalk.viewmodel.HomeViewModel
 
 @Composable
@@ -74,20 +73,29 @@ fun HomeScreen(
                     Text(
                         when {
                             connection != null -> "Connected to ${connection?.deviceName}"
-                            state.isHosting -> "Ready for another phone"
+                            state.groupKeyword != null -> "Group '${state.groupKeyword}' is ready"
+                            state.isHosting -> "Create or join a group"
                             else -> "Starting local chat"
                         },
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 Text(
-                    if (connection == null) {
-                        "Turn on this phone's hotspot to host, or join another phone's hotspot and connect by IP."
+                    if (connection == null && state.groupKeyword == null) {
+                        "Create a group on the hotspot phone, or join an existing group with its keyword."
                     } else {
-                        "Messages and photos stay on this local hotspot connection."
+                        "Everyone must be connected to the same phone hotspot. Messages and photos stay on this local network."
                     },
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                 )
+                if (state.groupKeyword != null) {
+                    Text(
+                        "Group keyword: ${state.groupKeyword}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 if (connection != null) {
                     Button(
                         onClick = { onOpenChat(connection!!.deviceId) },
@@ -109,21 +117,26 @@ fun HomeScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Host address on this phone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Create a group", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Turn on your hotspot first. On the other phone, join it and enter one of these addresses.",
+                    "Turn on this phone's hotspot. Choose a 3-32 character keyword and share it with everyone who should join.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                 )
-                if (state.localAddresses.isEmpty()) {
-                    Text("No local IP found yet. Turn on the hotspot, then refresh.", color = MaterialTheme.colorScheme.error)
-                } else {
-                    state.localAddresses.forEach { address ->
-                        Text(address, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-                OutlinedButton(onClick = viewModel::refreshAddresses, modifier = Modifier.fillMaxWidth()) {
-                    Text("Refresh address")
+                OutlinedTextField(
+                    value = state.hostKeyword,
+                    onValueChange = viewModel::updateHostKeyword,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Create a group keyword") },
+                    placeholder = { Text("e.g. family-chat") },
+                    singleLine = true
+                )
+                Button(
+                    onClick = viewModel::createGroup,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = state.hostKeyword.isNotBlank()
+                ) {
+                    Text("Create group")
                 }
             }
         }
@@ -134,24 +147,51 @@ fun HomeScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Join another phone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(
-                    value = state.targetAddress,
-                    onValueChange = viewModel::updateTargetAddress,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Host phone IP address") },
-                    placeholder = { Text("e.g. 192.168.43.1") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+                Text("Join a group", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Join the same hotspot Wi-Fi, then enter the host's keyword. It is not case-sensitive.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                 )
-                Button(onClick = viewModel::connect, modifier = Modifier.fillMaxWidth()) {
-                    Text("Connect")
+                OutlinedTextField(
+                    value = state.joinKeyword,
+                    onValueChange = viewModel::updateJoinKeyword,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Group keyword") },
+                    placeholder = { Text("e.g. family-chat") },
+                    singleLine = true
+                )
+                Button(
+                    onClick = viewModel::joinGroup,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = state.joinKeyword.isNotBlank() && !state.isSearching
+                ) {
+                    if (state.isSearching) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text("Find and join")
+                    }
+                }
+            }
+        }
+
+        if (state.participants.isNotEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Phones in this group", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    state.participants.forEach { participant ->
+                        Text(participant.name, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
+                    }
                 }
             }
         }
 
         Text(
-            "Both phones need MeshTalk installed. Keep the host phone's hotspot and app running while chatting.",
+            "All phones need MeshTalk installed and connected to the same hotspot. Keep the host phone and app running while chatting.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
         )

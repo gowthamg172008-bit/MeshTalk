@@ -26,7 +26,7 @@ class MeshTalkApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         database = Room.databaseBuilder(this, AppDatabase::class.java, "meshtalk.db")
-            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
             .build()
         communicationRepository = CommunicationRepository(WifiHotspotTransport())
         imageStorage = ImageStorage(this)
@@ -35,16 +35,15 @@ class MeshTalkApplication : Application() {
                 when (event) {
                     is TransportEvent.MessageReceived -> {
                         try {
-                            val peerId = communicationRepository.connection.value?.deviceId
-                                ?: throw IllegalStateException("The phone disconnected before saving the message.")
                             database.messageDao().insert(
                                 MessageEntity(
                                     id = event.id,
-                                    peerId = peerId,
+                                    peerId = event.conversationId,
                                     content = event.text,
                                     timestamp = event.timestamp,
                                     outgoing = false,
-                                    status = DeliveryStatus.RECEIVED.name
+                                    status = DeliveryStatus.RECEIVED.name,
+                                    senderName = event.senderName
                                 )
                             )
                             communicationRepository.acknowledge(event.id)
@@ -58,19 +57,18 @@ class MeshTalkApplication : Application() {
                     }
                     is TransportEvent.ImageReceived -> {
                         try {
-                            val peerId = communicationRepository.connection.value?.deviceId
-                                ?: throw IllegalStateException("The phone disconnected before saving the image.")
                             val existing = database.messageDao().findById(event.id)
                             if (existing == null) {
                                 val path = imageStorage.saveReceived(event.bytes)
                                 database.messageDao().insert(
                                     MessageEntity(
                                         id = event.id,
-                                        peerId = peerId,
+                                        peerId = event.conversationId,
                                         content = "",
                                         timestamp = event.timestamp,
                                         outgoing = false,
                                         status = DeliveryStatus.RECEIVED.name,
+                                        senderName = event.senderName,
                                         imagePath = path,
                                         mimeType = event.mimeType,
                                         fileName = event.fileName

@@ -7,6 +7,7 @@ data class Message(
     val timestamp: Long,
     val outgoing: Boolean,
     val status: DeliveryStatus,
+    val senderName: String = "",
     val imagePath: String? = null,
     val mimeType: String? = null,
     val fileName: String? = null

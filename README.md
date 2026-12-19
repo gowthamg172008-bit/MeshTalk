@@ -2,12 +2,12 @@
 
 MeshTalk contains two separate messaging projects:
 
-- **Android app:** Two phones exchange text and compressed photos over a phone hotspot. One phone hosts the local chat socket; the other connects to it. No laptop, Bluetooth, or internet is needed.
+- **Android app:** Multiple phones exchange text and compressed photos over one phone hotspot. One phone hosts the group; other phones join by entering the same keyword. No IP typing, laptop, Bluetooth, or internet is needed.
 - **Web app:** Browser-based messaging over a shared local Wi-Fi/LAN connection through a Node.js server. It needs a laptop/computer to host the server; see `web/README.md`. Internet access is not required when devices share a local network.
 
 ## Android app
 
-The Android Studio project is in `app/`. It uses Kotlin, Jetpack Compose, MVVM, Room, coroutines, and a modular `CommunicationTransport` interface. See [README-ANDROID.md](README-ANDROID.md) for installing the APK and connecting two phones without a laptop.
+The Android Studio project is in `app/`. It uses Kotlin, Jetpack Compose, MVVM, Room, coroutines, and a modular `CommunicationTransport` interface. See [README-ANDROID.md](README-ANDROID.md) for installing the APK and joining a hotspot group without a laptop.
 
 Requirements for source builds: Android Studio, Android SDK Platform 35, JDK 17, and Android phones running Android 8.0 (API 26) or newer. The GitHub Actions workflow can build a debug APK without Android Studio.
 

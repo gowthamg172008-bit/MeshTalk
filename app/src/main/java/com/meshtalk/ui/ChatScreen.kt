@@ -74,7 +74,7 @@ fun ChatScreen(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
             Column(Modifier.weight(1f)) {
-                Text(connection?.deviceName ?: peerId, fontWeight = FontWeight.Bold)
+                Text(connection?.deviceName ?: "Hotspot group", fontWeight = FontWeight.Bold)
                 Text(
                     if (connection?.deviceId == peerId) "Hotspot connected" else "Disconnected",
                     style = MaterialTheme.typography.bodySmall,
@@ -156,6 +156,14 @@ private fun MessageBubble(message: Message) {
             modifier = Modifier.fillMaxWidth(0.82f),
             horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start
         ) {
+            if (!message.outgoing && message.senderName.isNotBlank()) {
+                Text(
+                    message.senderName,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
             Card(
                 shape = RoundedCornerShape(
                     topStart = 18.dp, topEnd = 18.dp,

@@ -100,8 +100,7 @@ class ChatViewModel(
     fun reconnect() {
         viewModelScope.launch {
             try {
-                communication.startListening()
-                communication.connect(peerId)
+                communication.reconnect()
                 _error.value = null
             } catch (error: Exception) {
                 _error.value = error.message ?: "Could not reconnect to device."
