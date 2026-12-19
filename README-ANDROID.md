@@ -4,9 +4,11 @@ The Android app lets two phones send text and compressed photos directly over a 
 
 ## Get the app without Android Studio
 
-The GitHub Actions workflow builds a debug APK. Open the repository's [Actions page](https://github.com/gowthamg172008-bit/MeshTalk/actions/workflows/android-apk.yml), choose the latest successful **Build Android APK** run, and download the `meshtalk-debug-apk` artifact. Extract the ZIP to get `app-debug.apk`.
+Download the latest hotspot test APK directly: [app-debug.apk](https://github.com/gowthamg172008-bit/MeshTalk/releases/download/v1.1.0-hotspot/app-debug.apk). Install this same APK on both phones. If you previously installed an older MeshTalk test APK, uninstall it first.
 
-Install the same APK on both phones. If Android asks, allow the browser or file manager to install unknown apps. This is a debug APK for testing, not a Play Store release.
+GitHub Actions also builds a debug APK after Android source changes. To get a newer build, open the repository's [Actions page](https://github.com/gowthamg172008-bit/MeshTalk/actions/workflows/android-apk.yml), choose the latest successful **Build Android APK** run, and download the `meshtalk-debug-apk` artifact. Extract the ZIP to get `app-debug.apk`.
+
+If Android asks, allow the browser or file manager to install unknown apps. This is a debug APK for testing, not a Play Store release.
 
 ## Connect two phones without a laptop
 
