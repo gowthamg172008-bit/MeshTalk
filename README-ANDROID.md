@@ -10,6 +10,12 @@ MeshTalk is an Android-to-Android offline text messenger. Version 1 uses Bluetoo
 
 Gradle downloads the Android Gradle Plugin and libraries when the project is first synced. This is a build-time requirement only; messaging itself uses no internet. To build, open the repository root in Android Studio, allow Gradle sync to finish, then choose **Build > Build App Bundle(s) / APK(s) > Build APK(s)**. Install the resulting debug APK on both phones, or connect both phones over USB and press **Run**.
 
+### Build without Android Studio
+
+The **Build Android APK** GitHub Actions workflow builds a debug APK on GitHub. Open the repository's [Actions page](https://github.com/gowthamg172008-bit/MeshTalk/actions/workflows/android-apk.yml), open the latest successful **Build Android APK** run, and download the `meshtalk-debug-apk` artifact. Extract the downloaded ZIP to get `app-debug.apk`, then install that APK on both phones. The workflow can also be started manually with **Run workflow**.
+
+This is a debug APK for testing, not a Play Store release. GitHub Actions needs internet to download build tools and dependencies; the installed app uses Bluetooth and does not need Wi-Fi or internet to message.
+
 ## Pair and test with two phones
 
 1. Install and launch MeshTalk on both phones.
