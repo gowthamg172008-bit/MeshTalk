@@ -2,14 +2,14 @@
 
 MeshTalk contains two separate messaging projects:
 
-- **Android app:** Android-to-Android messaging over Bluetooth Classic RFCOMM. No Wi-Fi, internet, SIM card, registration, or server is needed. Bluetooth is short-range; this is not a kilometer-range mesh.
-- **Web app:** Browser-based messaging over a shared local Wi-Fi/LAN connection (including a phone hotspot) through a Node.js server. It is not Bluetooth and requires the server host and phones to be on the same local network. Internet access is not required.
+- **Android app:** Two phones exchange text and compressed photos over a phone hotspot. One phone hosts the local chat socket; the other connects to it. No laptop, Bluetooth, or internet is needed.
+- **Web app:** Browser-based messaging over a shared local Wi-Fi/LAN connection through a Node.js server. It needs a laptop/computer to host the server; see `web/README.md`. Internet access is not required when devices share a local network.
 
 ## Android app
 
-The Android Studio project is in `app/`. It uses Kotlin, Jetpack Compose, MVVM, Room, coroutines, and a modular `CommunicationTransport` interface. It supports text and compressed photo messages over Bluetooth Classic, with no Wi-Fi required.
+The Android Studio project is in `app/`. It uses Kotlin, Jetpack Compose, MVVM, Room, coroutines, and a modular `CommunicationTransport` interface. See [README-ANDROID.md](README-ANDROID.md) for installing the APK and connecting two phones without a laptop.
 
-Requirements: Android Studio, Android SDK Platform 35, JDK 17, and two Android phones running Android 8.0 (API 26) or newer. Open this repository in Android Studio, sync Gradle, then choose **Build > Build App Bundle(s) / APK(s) > Build APK(s)**. Follow the [Android pairing and test guide](README-ANDROID.md) for phone setup.
+Requirements for source builds: Android Studio, Android SDK Platform 35, JDK 17, and Android phones running Android 8.0 (API 26) or newer. The GitHub Actions workflow can build a debug APK without Android Studio.
 
 ## Web app
 

@@ -32,10 +32,10 @@ fun SettingsScreen(onBack: () -> Unit) {
         Text("About MeshTalk", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Version 1.0")
         Text(
-            "MeshTalk sends messages directly between paired Android phones using Bluetooth Classic. " +
-                "It works without internet, a SIM card, or a server. Bluetooth range is limited to nearby devices."
+            "MeshTalk sends messages directly between two Android phones over a phone hotspot. " +
+                "The hosting phone runs the local chat server, so no laptop or internet connection is needed."
         )
         Text("Privacy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text("Chat history stays in the app's local database on this device. Message contents are not logged.")
+        Text("Chat history and received photos stay in the app's private storage on this device. Message contents are not logged.")
     }
 }

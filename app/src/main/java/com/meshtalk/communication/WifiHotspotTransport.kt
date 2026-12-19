@@ -1,18 +1,7 @@
-package com.meshtalk.bluetooth
+package com.meshtalk.communication
 
-import android.Manifest
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothSocket
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageManager
-import android.os.Build
 import android.util.Base64
-import androidx.core.content.ContextCompat
+import com.meshtalk.model.MessageLimits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,14 +17,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
-import java.util.UUID
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
 
-class BluetoothManager(context: Context) : CommunicationTransport {
+class WifiHotspotTransport : CommunicationTransport {
     private data class IncomingImage(
         val id: String,
         val fileName: String,
@@ -46,13 +40,8 @@ class BluetoothManager(context: Context) : CommunicationTransport {
         var nextChunk: Int = 0
     )
 
-    private val appContext = context.applicationContext
-    private val adapter: BluetoothAdapter? =
-        (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val serviceId = UUID.fromString("6b5b6358-00f3-4f48-95e3-7ae4f19b0510")
-    private val serviceName = "MeshTalk"
-    private val frameLimit = 64 * 1024
+    private val frameLimit = MAX_FRAME_SIZE
     private val outbound = Channel<JSONObject>(Channel.UNLIMITED)
     private val writeMutex = Mutex()
     private val imageSendMutex = Mutex()
@@ -60,138 +49,107 @@ class BluetoothManager(context: Context) : CommunicationTransport {
     override val connection = _connection.asStateFlow()
     private val _events = MutableSharedFlow<TransportEvent>(extraBufferCapacity = 32)
     override val events = _events.asSharedFlow()
-    private val _nearbyDevices = MutableStateFlow<List<NearbyDevice>>(emptyList())
-    override val nearbyDevices = _nearbyDevices.asStateFlow()
+    private val _localAddresses = MutableStateFlow<List<String>>(emptyList())
+    override val localAddresses = _localAddresses.asStateFlow()
+    private val _isHosting = MutableStateFlow(false)
+    override val isHosting = _isHosting.asStateFlow()
 
-    @Volatile private var activeSocket: BluetoothSocket? = null
-    @Volatile private var serverSocket: android.bluetooth.BluetoothServerSocket? = null
+    @Volatile private var activeSocket: Socket? = null
+    @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var incomingImage: IncomingImage? = null
     private var listenerJob: Job? = null
     private var connectionJob: Job? = null
-    private var discoveryReceiverRegistered = false
-    private val discoveryReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                BluetoothDevice.ACTION_FOUND -> {
-                    val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-                    } ?: return
-                    addDevice(device)
-                }
-                BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> Unit
-            }
-        }
-    }
 
-    override fun hasBluetoothHardware() = adapter != null
-    override fun isBluetoothEnabled() = canConnect() && adapter?.isEnabled == true
-
-    @SuppressLint("MissingPermission")
     override fun startListening() {
-        if (!canConnect()) {
-            _events.tryEmit(TransportEvent.Failure("Bluetooth permission is required to listen."))
-            return
-        }
-        if (listenerJob?.isActive == true || adapter == null || !adapter.isEnabled) return
+        if (listenerJob?.isActive == true) return
+        refreshLocalAddresses()
         listenerJob = scope.launch {
-            while (true) {
-                try {
-                    val server = adapter.listenUsingRfcommWithServiceRecord(serviceName, serviceId)
-                    serverSocket = server
-                    val socket = server.accept()
-                    server.close()
+            var server: ServerSocket? = null
+            try {
+                val boundServer = ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(HOST_ADDRESS, PORT))
+                }
+                server = boundServer
+                serverSocket = boundServer
+                _isHosting.value = true
+                while (true) {
+                    attachSocket(boundServer.accept())
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: IOException) {
+                if (listenerJob?.isActive == true) {
+                    _events.emit(TransportEvent.Failure(error.message ?: "Could not host the local chat."))
+                }
+            } finally {
+                runCatching { server?.close() }
+                if (serverSocket === server) {
                     serverSocket = null
-                    attachSocket(socket)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: IOException) {
-                    if (listenerJob?.isActive == true) {
-                        _events.emit(TransportEvent.Failure(error.message ?: "Bluetooth listener stopped."))
-                    }
-                    break
-                } catch (error: SecurityException) {
-                    _events.emit(TransportEvent.Failure("Bluetooth permission was revoked."))
-                    break
+                    _isHosting.value = false
                 }
             }
         }
     }
 
-    @SuppressLint("MissingPermission")
-    override fun startDiscovery() {
-        if (!canScan()) {
-            _events.tryEmit(TransportEvent.Failure("Bluetooth scan permission is required."))
-            return
-        }
-        val bluetoothAdapter = adapter ?: return
-        if (!bluetoothAdapter.isEnabled) return
-        stopDiscovery()
-        _nearbyDevices.value = emptyList()
-        bluetoothAdapter.bondedDevices.orEmpty().forEach(::addDevice)
-        val filter = IntentFilter().apply {
-            addAction(BluetoothDevice.ACTION_FOUND)
-            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
-        }
-        ContextCompat.registerReceiver(
-            appContext,
-            discoveryReceiver,
-            filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-        discoveryReceiverRegistered = true
-        bluetoothAdapter.startDiscovery()
-    }
-
-    @SuppressLint("MissingPermission")
-    override fun stopDiscovery() {
-        try {
-            if (discoveryReceiverRegistered) {
-                appContext.unregisterReceiver(discoveryReceiver)
-                discoveryReceiverRegistered = false
-            }
-            if (canScan()) adapter?.cancelDiscovery()
-        } catch (_: IllegalArgumentException) {
-            discoveryReceiverRegistered = false
-        } catch (_: SecurityException) {
-            discoveryReceiverRegistered = false
-        }
-    }
-
-    @SuppressLint("MissingPermission")
-    override suspend fun connect(deviceId: String) {
-        withContext(Dispatchers.IO) {
-            val bluetoothAdapter = adapter ?: throw IOException("This device does not support Bluetooth.")
-            if (!canConnect()) throw SecurityException("Bluetooth connect permission is required.")
-            if (!bluetoothAdapter.isEnabled) throw IOException("Bluetooth is turned off.")
-            val device = bluetoothAdapter.getRemoteDevice(deviceId)
-            stopDiscovery()
-            disconnectSocket()
+    override fun refreshLocalAddresses() {
+        scope.launch {
             try {
-                val socket = device.createRfcommSocketToServiceRecord(serviceId)
-                socket.connect()
+                val found = mutableListOf<Pair<Int, String>>()
+                val interfaces = NetworkInterface.getNetworkInterfaces()
+                while (interfaces.hasMoreElements()) {
+                    val network = interfaces.nextElement()
+                    if (!network.isUp || network.isLoopback || network.isVirtual) continue
+                    val priority = if (
+                        network.name.contains("wlan", ignoreCase = true) ||
+                        network.name.contains("wifi", ignoreCase = true) ||
+                        network.name.contains("ap", ignoreCase = true)
+                    ) 0 else 1
+                    val addresses = network.inetAddresses
+                    while (addresses.hasMoreElements()) {
+                        val address = addresses.nextElement()
+                        if (address is Inet4Address && address.isSiteLocalAddress && !address.isLoopbackAddress) {
+                            found += priority to address.hostAddress
+                        }
+                    }
+                }
+                _localAddresses.value = found.sortedBy { it.first }.map { it.second }.distinct()
+            } catch (error: SocketException) {
+                _events.tryEmit(TransportEvent.Failure(error.message ?: "Could not read this phone's local IP address."))
+            }
+        }
+    }
+
+    override suspend fun connect(address: String) {
+        val host = address.trim()
+        if (host.isEmpty() || host.any(Char::isWhitespace)) {
+            throw IllegalArgumentException("Enter the hotspot phone's IP address.")
+        }
+        withContext(Dispatchers.IO) {
+            disconnectActiveSocket()
+            val socket = Socket()
+            try {
+                socket.tcpNoDelay = true
+                socket.connect(InetSocketAddress(host, PORT), CONNECT_TIMEOUT_MS)
                 attachSocket(socket)
             } catch (error: IOException) {
-                throw IOException(error.message ?: "Could not connect to device.")
-            } catch (error: SecurityException) {
-                throw SecurityException("Bluetooth connect permission was revoked.", error)
+                runCatching { socket.close() }
+                throw IOException(error.message ?: "Could not connect. Check the hotspot and IP address.")
             }
         }
     }
 
     override suspend fun sendMessage(id: String, text: String, timestamp: Long) {
-        if (_connection.value == null) throw IOException("No Bluetooth device is connected.")
-        val payload = JSONObject()
+        if (_connection.value == null) throw IOException("No phone is connected.")
+        val frame = JSONObject()
             .put("type", "message")
             .put("id", id)
             .put("text", text)
             .put("timestamp", timestamp)
-        if (payload.toString().toByteArray(Charsets.UTF_8).size > frameLimit) {
+        if (frame.toString().toByteArray(Charsets.UTF_8).size > frameLimit) {
             throw IOException("Message is too long to send.")
         }
-        outbound.send(payload)
+        outbound.send(frame)
     }
 
     override suspend fun sendImage(
@@ -201,8 +159,8 @@ class BluetoothManager(context: Context) : CommunicationTransport {
         bytes: ByteArray,
         timestamp: Long
     ) {
-        if (_connection.value == null) throw IOException("No Bluetooth device is connected.")
-        if (mimeType != "image/jpeg" || bytes.isEmpty() || bytes.size > MAX_IMAGE_BYTES) {
+        if (_connection.value == null) throw IOException("No phone is connected.")
+        if (mimeType != "image/jpeg" || bytes.isEmpty() || bytes.size > MessageLimits.MAX_IMAGE_BYTES) {
             throw IOException("Image must be a JPEG smaller than 5 MB.")
         }
         imageSendMutex.withLock {
@@ -247,7 +205,6 @@ class BluetoothManager(context: Context) : CommunicationTransport {
     }
 
     override suspend fun disconnect() {
-        stopDiscovery()
         listenerJob?.cancel()
         listenerJob = null
         connectionJob?.cancel()
@@ -255,36 +212,28 @@ class BluetoothManager(context: Context) : CommunicationTransport {
         incomingImage = null
         runCatching { serverSocket?.close() }
         serverSocket = null
-        disconnectSocket()
-        _connection.value = null
+        disconnectActiveSocket()
+        _isHosting.value = false
     }
 
-    private fun attachSocket(socket: BluetoothSocket) {
+    @Synchronized
+    private fun attachSocket(socket: Socket) {
         val previousSocket = activeSocket
         connectionJob?.cancel()
         runCatching { previousSocket?.close() }
         activeSocket = socket
-        val device = socket.remoteDevice
-        val deviceId = try {
-            device.address
-        } catch (_: SecurityException) {
-            "unknown"
-        }
-        val name = try {
-            device.name?.takeIf { it.isNotBlank() } ?: deviceId
-        } catch (_: SecurityException) {
-            deviceId
-        }
-        _connection.value = TransportConnection(deviceId, name)
+        incomingImage = null
+        val address = socket.inetAddress.hostAddress ?: "unknown"
+        _connection.value = TransportConnection(address, "Phone $address")
         connectionJob = scope.launch {
             try {
-                val input = DataInputStream(socket.inputStream)
-                val output = DataOutputStream(socket.outputStream)
+                val input = DataInputStream(socket.getInputStream())
+                val output = DataOutputStream(socket.getOutputStream())
                 val writer = launch {
                     try {
                         for (frame in outbound) {
                             val bytes = frame.toString().toByteArray(Charsets.UTF_8)
-                            if (bytes.size > frameLimit) throw IOException("Message is too large to send.")
+                            if (bytes.size > frameLimit) throw IOException("Message frame is too large.")
                             writeMutex.withLock {
                                 output.writeInt(bytes.size)
                                 output.write(bytes)
@@ -302,10 +251,10 @@ class BluetoothManager(context: Context) : CommunicationTransport {
                     while (true) {
                         val size = try {
                             input.readInt()
-                        } catch (eof: EOFException) {
+                        } catch (_: EOFException) {
                             break
                         }
-                        if (size !in 1..frameLimit) throw IOException("Invalid Bluetooth message frame.")
+                        if (size !in 1..frameLimit) throw IOException("Invalid local chat frame.")
                         val bytes = ByteArray(size)
                         input.readFully(bytes)
                         handleFrame(JSONObject(String(bytes, Charsets.UTF_8)))
@@ -313,8 +262,8 @@ class BluetoothManager(context: Context) : CommunicationTransport {
                 } finally {
                     writer.cancel()
                 }
-            } catch (error: CancellationException) {
-                throw error
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 _events.emit(TransportEvent.Disconnected(error.message))
             } finally {
@@ -348,7 +297,7 @@ class BluetoothManager(context: Context) : CommunicationTransport {
                 val mimeType = frame.optString("mimeType")
                 val expectedBytes = frame.optInt("size", -1)
                 if (id.isBlank() || id.length > 100 || mimeType != "image/jpeg" ||
-                    expectedBytes !in 1..MAX_IMAGE_BYTES || incomingImage != null
+                    expectedBytes !in 1..MessageLimits.MAX_IMAGE_BYTES || incomingImage != null
                 ) {
                     throw IOException("Received an invalid or overlapping image transfer.")
                 }
@@ -396,46 +345,23 @@ class BluetoothManager(context: Context) : CommunicationTransport {
                 val id = frame.optString("id")
                 if (id.isNotBlank()) _events.emit(TransportEvent.MessageAcknowledged(id))
             }
-            else -> throw IOException("Received an unsupported Bluetooth frame.")
+            else -> throw IOException("Received an unsupported local chat frame.")
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun addDevice(device: BluetoothDevice) {
-        val id = try {
-            device.address
-        } catch (_: SecurityException) {
-            return
-        }
-        val name = try {
-            device.name?.takeIf { it.isNotBlank() } ?: "Unknown device"
-        } catch (_: SecurityException) {
-            "Unknown device"
-        }
-        if (_nearbyDevices.value.none { it.id == id }) {
-            _nearbyDevices.value = _nearbyDevices.value + NearbyDevice(id, name)
-        }
-    }
-
-    private fun canConnect() = Build.VERSION.SDK_INT < 31 ||
-        ContextCompat.checkSelfPermission(appContext, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-
-    private fun canScan() = if (Build.VERSION.SDK_INT >= 31) {
-        ContextCompat.checkSelfPermission(appContext, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
-            canConnect()
-    } else {
-        ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-    }
-
-    private fun disconnectSocket() {
+    private fun disconnectActiveSocket() {
         val socket = activeSocket
         activeSocket = null
         _connection.value = null
+        incomingImage = null
         runCatching { socket?.close() }
     }
 
     companion object {
-        private const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
+        const val PORT = 39471
+        private const val HOST_ADDRESS = "0.0.0.0"
+        private const val CONNECT_TIMEOUT_MS = 10_000
+        private const val MAX_FRAME_SIZE = 64 * 1024
         private const val IMAGE_CHUNK_SIZE = 24 * 1024
     }
 }

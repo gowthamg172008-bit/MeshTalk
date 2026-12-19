@@ -19,3 +19,8 @@ enum class DeliveryStatus {
     CONFIRMED,
     FAILED
 }
+
+object MessageLimits {
+    const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
+    const val MAX_IMAGE_DIMENSION = 1280
+}

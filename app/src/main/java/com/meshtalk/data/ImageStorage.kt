@@ -3,6 +3,7 @@ package com.meshtalk.data
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import com.meshtalk.model.MessageLimits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -32,7 +33,7 @@ class ImageStorage(context: Context) {
         }
 
         var sampleSize = 1
-        while (maxOf(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize) > MAX_IMAGE_DIMENSION) {
+        while (maxOf(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize) > MessageLimits.MAX_IMAGE_DIMENSION) {
             sampleSize *= 2
         }
         val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
@@ -56,15 +57,15 @@ class ImageStorage(context: Context) {
     }
 
     suspend fun saveReceived(bytes: ByteArray): String = withContext(Dispatchers.IO) {
-        require(bytes.isNotEmpty() && bytes.size <= MAX_IMAGE_BYTES) { "Received image has an invalid size." }
+        require(bytes.isNotEmpty() && bytes.size <= MessageLimits.MAX_IMAGE_BYTES) { "Received image has an invalid size." }
         require(bytes.size >= 4 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) {
             "Received image is not a valid JPEG."
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         require(
-            bounds.outWidth in 1..MAX_IMAGE_DIMENSION &&
-                bounds.outHeight in 1..MAX_IMAGE_DIMENSION
+            bounds.outWidth in 1..MessageLimits.MAX_IMAGE_DIMENSION &&
+                bounds.outHeight in 1..MessageLimits.MAX_IMAGE_DIMENSION
         ) { "Received image dimensions are invalid." }
         val file = imageFile()
         file.parentFile?.mkdirs()
@@ -78,7 +79,7 @@ class ImageStorage(context: Context) {
             val output = ByteArrayOutputStream()
             bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, output)
             val bytes = output.toByteArray()
-            if (bytes.size <= MAX_IMAGE_BYTES) return bytes
+            if (bytes.size <= MessageLimits.MAX_IMAGE_BYTES) return bytes
             quality -= 10
         }
         throw IllegalArgumentException("The image is too large to send after compression.")
@@ -87,8 +88,4 @@ class ImageStorage(context: Context) {
     private fun imageFile() =
         File(File(appContext.filesDir, "images"), "${UUID.randomUUID()}.jpg")
 
-    companion object {
-        private const val MAX_IMAGE_DIMENSION = 1280
-        const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
-    }
 }

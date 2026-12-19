@@ -8,7 +8,7 @@ class HomeViewModelFactory(private val app: MeshTalkApplication) : ViewModelProv
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(HomeViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return HomeViewModel(app.bluetoothRepository) as T
+            return HomeViewModel(app.communicationRepository) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }
@@ -24,7 +24,7 @@ class ChatViewModelFactory(
             return ChatViewModel(
                 peerId,
                 app.database.messageDao(),
-                app.bluetoothRepository,
+                app.communicationRepository,
                 app.imageStorage
             ) as T
         }

@@ -1,9 +1,7 @@
-package com.meshtalk.bluetooth
+package com.meshtalk.communication
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-
-data class NearbyDevice(val id: String, val name: String)
 
 data class TransportConnection(val deviceId: String, val deviceName: String)
 
@@ -24,14 +22,12 @@ sealed interface TransportEvent {
 interface CommunicationTransport {
     val connection: StateFlow<TransportConnection?>
     val events: Flow<TransportEvent>
-    val nearbyDevices: StateFlow<List<NearbyDevice>>
+    val localAddresses: StateFlow<List<String>>
+    val isHosting: StateFlow<Boolean>
 
-    fun hasBluetoothHardware(): Boolean
-    fun isBluetoothEnabled(): Boolean
     fun startListening()
-    fun startDiscovery()
-    fun stopDiscovery()
-    suspend fun connect(deviceId: String)
+    fun refreshLocalAddresses()
+    suspend fun connect(address: String)
     suspend fun sendMessage(id: String, text: String, timestamp: Long)
     suspend fun sendImage(id: String, fileName: String, mimeType: String, bytes: ByteArray, timestamp: Long)
     suspend fun acknowledge(id: String)

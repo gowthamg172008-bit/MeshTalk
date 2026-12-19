@@ -1,16 +1,10 @@
 package com.meshtalk
 
-import android.Manifest
-import android.bluetooth.BluetoothAdapter
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -38,53 +32,35 @@ import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as MeshTalkApplication
-    private lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
-    private lateinit var bluetoothEnableLauncher: ActivityResultLauncher<Intent>
-    private var pendingPermissionResult: ((Boolean) -> Unit)? = null
-    private var pendingBluetoothEnabled: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-            pendingPermissionResult?.invoke(result.values.all { it })
-        }
-        bluetoothEnableLauncher = registerForActivityResult(StartActivityForResult()) { result ->
-            if (result.resultCode == RESULT_OK) pendingBluetoothEnabled?.invoke()
-        }
         setContent {
             MeshTalkTheme {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     MeshTalkNavigation(
                         app = app,
-                        requestBluetoothPermissions = ::requestBluetoothPermissions,
-                        requestBluetoothEnable = ::requestBluetoothEnable
+                        openHotspotSettings = ::openHotspotSettings
                     )
                 }
             }
         }
     }
 
-    private fun requestBluetoothPermissions(onGranted: (Boolean) -> Unit) {
-        val permissions = if (Build.VERSION.SDK_INT >= 31) {
-            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+    private fun openHotspotSettings() {
+        val tetherSettings = Intent("android.settings.TETHER_SETTINGS")
+        if (tetherSettings.resolveActivity(packageManager) != null) {
+            startActivity(tetherSettings)
         } else {
-            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+            startActivity(Intent(Settings.ACTION_SETTINGS))
         }
-        pendingPermissionResult = onGranted
-        permissionLauncher.launch(permissions)
-    }
-
-    private fun requestBluetoothEnable(onEnabled: () -> Unit) {
-        pendingBluetoothEnabled = onEnabled
-        bluetoothEnableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
     }
 }
 
 @Composable
 private fun MeshTalkNavigation(
     app: MeshTalkApplication,
-    requestBluetoothPermissions: ((Boolean) -> Unit) -> Unit,
-    requestBluetoothEnable: (() -> Unit) -> Unit
+    openHotspotSettings: () -> Unit
 ) {
     val navController = rememberNavController()
     var showSplash by remember { mutableStateOf(true) }
@@ -102,28 +78,16 @@ private fun MeshTalkNavigation(
             val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModelFactory(app))
             HomeScreen(
                 viewModel = homeViewModel,
-                onDiscover = {
-                    requestBluetoothPermissions { granted ->
-                        if (!granted) {
-                            homeViewModel.permissionDenied()
-                        } else if (homeViewModel.refreshBluetoothEnabled()) {
-                            homeViewModel.discover()
-                        } else {
-                            requestBluetoothEnable(homeViewModel::discover)
-                        }
-                    }
-                },
-                onOpenChat = { peerId ->
-                    navController.navigate("chat/${Uri.encode(peerId)}")
-                },
-                onSettings = { navController.navigate("settings") }
+                onOpenChat = { peerId -> navController.navigate("chat/${android.net.Uri.encode(peerId)}") },
+                onSettings = { navController.navigate("settings") },
+                onHotspotSettings = openHotspotSettings
             )
         }
         composable(
             route = "chat/{peerId}",
             arguments = listOf(navArgument("peerId") { type = NavType.StringType })
         ) { entry ->
-            val peerId = Uri.decode(entry.arguments?.getString("peerId").orEmpty())
+            val peerId = android.net.Uri.decode(entry.arguments?.getString("peerId").orEmpty())
             val chatViewModel: ChatViewModel = viewModel(
                 key = "chat-$peerId",
                 factory = ChatViewModelFactory(app, peerId)
@@ -132,19 +96,7 @@ private fun MeshTalkNavigation(
                 peerId = peerId,
                 viewModel = chatViewModel,
                 onBack = { navController.popBackStack() },
-                onConnect = {
-                    requestBluetoothPermissions {
-                        if (it) {
-                            if (app.bluetoothRepository.isBluetoothEnabled()) {
-                                chatViewModel.reconnect()
-                            } else {
-                                requestBluetoothEnable(chatViewModel::reconnect)
-                            }
-                        } else {
-                            chatViewModel.reportError("Bluetooth permission is required to reconnect.")
-                        }
-                    }
-                }
+                onConnect = chatViewModel::reconnect
             )
         }
         composable("settings") {

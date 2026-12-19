@@ -1,16 +1,14 @@
-package com.meshtalk.bluetooth
+package com.meshtalk.communication
 
-class BluetoothRepository(val transport: CommunicationTransport) {
+class CommunicationRepository(val transport: CommunicationTransport) {
     val connection = transport.connection
     val events = transport.events
-    val nearbyDevices = transport.nearbyDevices
+    val localAddresses = transport.localAddresses
+    val isHosting = transport.isHosting
 
     fun startListening() = transport.startListening()
-    fun startDiscovery() = transport.startDiscovery()
-    fun stopDiscovery() = transport.stopDiscovery()
-    fun hasBluetoothHardware() = transport.hasBluetoothHardware()
-    fun isBluetoothEnabled() = transport.isBluetoothEnabled()
-    suspend fun connect(deviceId: String) = transport.connect(deviceId)
+    fun refreshLocalAddresses() = transport.refreshLocalAddresses()
+    suspend fun connect(address: String) = transport.connect(address)
     suspend fun sendMessage(id: String, text: String, timestamp: Long) =
         transport.sendMessage(id, text, timestamp)
     suspend fun sendImage(id: String, fileName: String, mimeType: String, bytes: ByteArray, timestamp: Long) =

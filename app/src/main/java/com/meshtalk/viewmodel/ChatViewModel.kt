@@ -3,8 +3,8 @@ package com.meshtalk.viewmodel
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.meshtalk.bluetooth.BluetoothRepository
-import com.meshtalk.bluetooth.TransportEvent
+import com.meshtalk.communication.CommunicationRepository
+import com.meshtalk.communication.TransportEvent
 import com.meshtalk.data.MessageDao
 import com.meshtalk.data.MessageEntity
 import com.meshtalk.data.ImageStorage
@@ -19,17 +19,17 @@ import java.util.UUID
 class ChatViewModel(
     private val peerId: String,
     private val dao: MessageDao,
-    private val bluetooth: BluetoothRepository,
+    private val communication: CommunicationRepository,
     private val imageStorage: ImageStorage
 ) : ViewModel() {
     val messages = dao.observeForPeer(peerId).map { rows -> rows.map(MessageEntity::toMessage) }
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
-    val connection = bluetooth.connection
+    val connection = communication.connection
 
     init {
         viewModelScope.launch {
-            bluetooth.events.collect { event ->
+            communication.events.collect { event ->
                 if (event is TransportEvent.Failure) _error.value = event.message
             }
         }
@@ -52,7 +52,7 @@ class ChatViewModel(
                 )
             )
             try {
-                bluetooth.sendMessage(id, cleanText, timestamp)
+                communication.sendMessage(id, cleanText, timestamp)
                 dao.markSent(id, DeliveryStatus.SENT.name)
             } catch (error: Exception) {
                 dao.updateOutgoingStatus(id, DeliveryStatus.FAILED.name)
@@ -80,7 +80,7 @@ class ChatViewModel(
                         fileName = image.fileName
                     )
                 )
-                bluetooth.sendImage(id, image.fileName, image.mimeType, image.bytes, timestamp)
+                communication.sendImage(id, image.fileName, image.mimeType, image.bytes, timestamp)
                 dao.markSent(id, DeliveryStatus.SENT.name)
             } catch (error: Exception) {
                 dao.updateOutgoingStatus(id, DeliveryStatus.FAILED.name)
@@ -100,8 +100,8 @@ class ChatViewModel(
     fun reconnect() {
         viewModelScope.launch {
             try {
-                bluetooth.startListening()
-                bluetooth.connect(peerId)
+                communication.startListening()
+                communication.connect(peerId)
                 _error.value = null
             } catch (error: Exception) {
                 _error.value = error.message ?: "Could not reconnect to device."

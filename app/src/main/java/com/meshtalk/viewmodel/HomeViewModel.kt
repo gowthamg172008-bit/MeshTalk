@@ -2,76 +2,75 @@ package com.meshtalk.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.meshtalk.bluetooth.BluetoothRepository
-import com.meshtalk.bluetooth.NearbyDevice
-import com.meshtalk.bluetooth.TransportEvent
+import com.meshtalk.communication.CommunicationRepository
+import com.meshtalk.communication.TransportEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 data class HomeState(
-    val connectionName: String? = null,
-    val devices: List<NearbyDevice> = emptyList(),
-    val bluetoothAvailable: Boolean = true,
-    val bluetoothEnabled: Boolean = true,
+    val localAddresses: List<String> = emptyList(),
+    val isHosting: Boolean = false,
+    val targetAddress: String = "",
     val error: String? = null
 )
 
-class HomeViewModel(private val bluetooth: BluetoothRepository) : ViewModel() {
-    private val _state = MutableStateFlow(
-        HomeState(
-            bluetoothAvailable = bluetooth.hasBluetoothHardware(),
-            bluetoothEnabled = bluetooth.isBluetoothEnabled()
-        )
-    )
+class HomeViewModel(private val communication: CommunicationRepository) : ViewModel() {
+    private val _state = MutableStateFlow(HomeState())
     val state = _state.asStateFlow()
-    val connection = bluetooth.connection
+    val connection = communication.connection
 
     init {
-        bluetooth.startListening()
         viewModelScope.launch {
-            bluetooth.nearbyDevices.collect { devices -> _state.value = _state.value.copy(devices = devices) }
-        }
-        viewModelScope.launch {
-            bluetooth.connection.collect { connected ->
-                _state.value = _state.value.copy(connectionName = connected?.deviceName)
+            communication.localAddresses.collect { addresses ->
+                _state.value = _state.value.copy(localAddresses = addresses)
             }
         }
         viewModelScope.launch {
-            bluetooth.events.collect { event ->
-                if (event is TransportEvent.Failure) _state.value = _state.value.copy(error = event.message)
+            communication.isHosting.collect { hosting ->
+                _state.value = _state.value.copy(isHosting = hosting)
             }
         }
+        viewModelScope.launch {
+            communication.events.collect { event ->
+                if (event is TransportEvent.Failure) {
+                    _state.value = _state.value.copy(error = event.message)
+                }
+            }
+        }
+        communication.refreshLocalAddresses()
+        communication.startListening()
     }
 
-    fun discover() {
-        bluetooth.startListening()
-        _state.value = _state.value.copy(error = null, bluetoothEnabled = bluetooth.isBluetoothEnabled())
-        bluetooth.startDiscovery()
+    fun refreshAddresses() {
+        _state.value = _state.value.copy(error = null)
+        communication.refreshLocalAddresses()
+        communication.startListening()
     }
 
-    fun refreshBluetoothEnabled(): Boolean {
-        val enabled = bluetooth.isBluetoothEnabled()
-        _state.value = _state.value.copy(bluetoothEnabled = enabled)
-        return enabled
+    fun updateTargetAddress(value: String) {
+        _state.value = _state.value.copy(targetAddress = value, error = null)
     }
 
-    fun permissionDenied() {
-        _state.value = _state.value.copy(error = "Bluetooth permission was denied. Allow it in Android Settings to discover devices.")
+    fun connect() {
+        val address = _state.value.targetAddress.trim()
+        if (address.isEmpty()) {
+            _state.value = _state.value.copy(error = "Enter the hotspot phone's IP address.")
+            return
+        }
+        viewModelScope.launch {
+            _state.value = _state.value.copy(error = null)
+            try {
+                communication.connect(address)
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(
+                    error = error.message ?: "Could not connect. Check the hotspot and IP address."
+                )
+            }
+        }
     }
 
     fun dismissError() {
         _state.value = _state.value.copy(error = null)
-    }
-
-    fun connect(device: NearbyDevice) {
-        viewModelScope.launch {
-            _state.value = _state.value.copy(error = null)
-            try {
-                bluetooth.connect(device.id)
-            } catch (error: Exception) {
-                _state.value = _state.value.copy(error = error.message ?: "Could not connect to device.")
-            }
-        }
     }
 }

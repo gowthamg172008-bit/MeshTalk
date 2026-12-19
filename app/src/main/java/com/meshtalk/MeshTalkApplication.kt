@@ -2,9 +2,9 @@ package com.meshtalk
 
 import android.app.Application
 import androidx.room.Room
-import com.meshtalk.bluetooth.BluetoothManager
-import com.meshtalk.bluetooth.BluetoothRepository
-import com.meshtalk.bluetooth.TransportEvent
+import com.meshtalk.communication.CommunicationRepository
+import com.meshtalk.communication.TransportEvent
+import com.meshtalk.communication.WifiHotspotTransport
 import com.meshtalk.data.AppDatabase
 import com.meshtalk.data.ImageStorage
 import com.meshtalk.data.MessageEntity
@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 class MeshTalkApplication : Application() {
     lateinit var database: AppDatabase
         private set
-    lateinit var bluetoothRepository: BluetoothRepository
+    lateinit var communicationRepository: CommunicationRepository
         private set
     lateinit var imageStorage: ImageStorage
         private set
@@ -28,15 +28,15 @@ class MeshTalkApplication : Application() {
         database = Room.databaseBuilder(this, AppDatabase::class.java, "meshtalk.db")
             .addMigrations(AppDatabase.MIGRATION_1_2)
             .build()
-        bluetoothRepository = BluetoothRepository(BluetoothManager(this))
+        communicationRepository = CommunicationRepository(WifiHotspotTransport())
         imageStorage = ImageStorage(this)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            bluetoothRepository.events.collect { event ->
+            communicationRepository.events.collect { event ->
                 when (event) {
                     is TransportEvent.MessageReceived -> {
                         try {
-                            val peerId = bluetoothRepository.connection.value?.deviceId
-                                ?: throw IllegalStateException("Bluetooth disconnected before saving the message.")
+                            val peerId = communicationRepository.connection.value?.deviceId
+                                ?: throw IllegalStateException("The phone disconnected before saving the message.")
                             database.messageDao().insert(
                                 MessageEntity(
                                     id = event.id,
@@ -47,19 +47,19 @@ class MeshTalkApplication : Application() {
                                     status = DeliveryStatus.RECEIVED.name
                                 )
                             )
-                            bluetoothRepository.acknowledge(event.id)
+                            communicationRepository.acknowledge(event.id)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
-                            bluetoothRepository.reportFailure(
+                            communicationRepository.reportFailure(
                                 error.message ?: "Could not save the received message."
                             )
                         }
                     }
                     is TransportEvent.ImageReceived -> {
                         try {
-                            val peerId = bluetoothRepository.connection.value?.deviceId
-                                ?: throw IllegalStateException("Bluetooth disconnected before saving the image.")
+                            val peerId = communicationRepository.connection.value?.deviceId
+                                ?: throw IllegalStateException("The phone disconnected before saving the image.")
                             val existing = database.messageDao().findById(event.id)
                             if (existing == null) {
                                 val path = imageStorage.saveReceived(event.bytes)
@@ -77,11 +77,11 @@ class MeshTalkApplication : Application() {
                                     )
                                 )
                             }
-                            bluetoothRepository.acknowledge(event.id)
+                            communicationRepository.acknowledge(event.id)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
-                            bluetoothRepository.reportFailure(
+                            communicationRepository.reportFailure(
                                 error.message ?: "Could not save the received image."
                             )
                         }

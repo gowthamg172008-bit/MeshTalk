@@ -76,7 +76,7 @@ fun ChatScreen(
             Column(Modifier.weight(1f)) {
                 Text(connection?.deviceName ?: peerId, fontWeight = FontWeight.Bold)
                 Text(
-                    if (connection?.deviceId == peerId) "Bluetooth connected" else "Disconnected",
+                    if (connection?.deviceId == peerId) "Hotspot connected" else "Disconnected",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (connection?.deviceId == peerId) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
                 )
