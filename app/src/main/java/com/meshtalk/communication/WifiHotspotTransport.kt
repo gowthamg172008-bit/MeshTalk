@@ -488,18 +488,18 @@ class WifiHotspotTransport : CommunicationTransport {
         value.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
 
     private fun currentGroupId(): String {
-        val keyword = _groupKeyword.value ?: return GROUP_CHAT_ID
+        val keyword = _groupKeyword.value ?: return CommunicationTransport.GROUP_CHAT_ID
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest(normalizeKeyword(keyword).toByteArray(Charsets.UTF_8))
         val token = Base64.encodeToString(
             digest.copyOf(12),
             Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
         )
-        return "$GROUP_CHAT_ID-$token"
+        return "${CommunicationTransport.GROUP_CHAT_ID}-$token"
     }
 
     private fun startPeerReader(socket: Socket, peer: ConnectedPeer, input: DataInputStream) {
-        val job = scope.launch {
+        scope.launch {
             var reason: String? = null
             try {
                 while (true) {
@@ -530,7 +530,6 @@ class WifiHotspotTransport : CommunicationTransport {
                 _events.emit(TransportEvent.Disconnected(reason))
             }
         }
-        connectionJobs[socket] = job
     }
 
     private fun readFrame(input: DataInputStream): JSONObject {
