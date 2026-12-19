@@ -19,6 +19,7 @@ Gradle downloads the Android Gradle Plugin and libraries when the project is fir
 5. Send a message in either direction. A sender sees **Sent** after it is queued for the Bluetooth link and **Confirmed** after the other phone has stored it and acknowledged it. Incoming messages show **Received**.
 6. To test persistence, leave the chat and reopen it by reconnecting to the same phone; history is stored locally in the app's Room database.
 7. If the link drops, tap **Reconnect** in the chat. The other phone must still have Bluetooth enabled and MeshTalk running.
+8. Tap the photo icon in the message composer to choose and send a picture. Images are resized and compressed to JPEG (up to 1280 pixels on the longest side and 5 MB) before transfer. The receiver saves the image in the app's private storage and acknowledges it after saving.
 
 On Android 8-11, Android requires location permission for Bluetooth discovery. MeshTalk requests fine location for that OS scan requirement; it does not collect or store location. On Android 12 and newer, it requests `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT`. Pairing can also be done in system Bluetooth settings before scanning.
 
@@ -29,5 +30,6 @@ On Android 8-11, Android requires location permission for Bluetooth discovery. M
 - Room message persistence in `app/src/main/java/com/meshtalk/data/`
 - `CommunicationTransport` separates the UI/database from transport details; `BluetoothManager` implements Bluetooth Classic RFCOMM
 - Messages use a 4-byte length prefix followed by UTF-8 JSON, so stream reads cannot merge or truncate adjacent frames. UUID message IDs and Room's insert-ignore behavior deduplicate repeats. Delivery acknowledgements are sent after the receiving phone persists the message.
+- Images are divided into ordered, size-limited frames over the same RFCOMM connection. The app reassembles and stores them locally before acknowledging delivery; no Wi-Fi or internet is used.
 
 Messages and Bluetooth peer IDs remain local to the phones. Message contents are not written to logs. This initial version maintains one active Bluetooth peer per app instance and is designed for nearby direct phone-to-phone use; it does not relay messages as a mesh.

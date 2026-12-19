@@ -1,5 +1,7 @@
 package com.meshtalk.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,10 +18,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -35,11 +38,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import com.meshtalk.model.DeliveryStatus
 import com.meshtalk.model.Message
 import com.meshtalk.viewmodel.ChatViewModel
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -56,6 +63,9 @@ fun ChatScreen(
     val error by viewModel.error.collectAsState()
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let(viewModel::sendImage)
+    }
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
@@ -91,6 +101,13 @@ fun ChatScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = { imagePicker.launch("image/*") }) {
+                Icon(
+                    Icons.Default.AddPhotoAlternate,
+                    contentDescription = "Choose image",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
             Card(
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(24.dp),
@@ -149,11 +166,27 @@ private fun MessageBubble(message: Message) {
                     containerColor = if (message.outgoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
                 )
             ) {
-                Text(
-                    message.content,
-                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
-                    color = if (message.outgoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                )
+                Column {
+                    message.imagePath?.let { path ->
+                        AsyncImage(
+                            model = File(path),
+                            contentDescription = message.fileName ?: "Shared image",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .padding(6.dp)
+                                .fillMaxWidth()
+                                .heightIn(max = 300.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                    }
+                    if (message.content.isNotEmpty()) {
+                        Text(
+                            message.content,
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                            color = if (message.outgoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
             Text(
                 "${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestamp))} · ${message.status.label()}",

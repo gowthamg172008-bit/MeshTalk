@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Base64
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -29,11 +30,22 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.util.UUID
 
 class BluetoothManager(context: Context) : CommunicationTransport {
+    private data class IncomingImage(
+        val id: String,
+        val fileName: String,
+        val mimeType: String,
+        val timestamp: Long,
+        val expectedBytes: Int,
+        val output: ByteArrayOutputStream = ByteArrayOutputStream(),
+        var nextChunk: Int = 0
+    )
+
     private val appContext = context.applicationContext
     private val adapter: BluetoothAdapter? =
         (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter
@@ -43,6 +55,7 @@ class BluetoothManager(context: Context) : CommunicationTransport {
     private val frameLimit = 64 * 1024
     private val outbound = Channel<JSONObject>(Channel.UNLIMITED)
     private val writeMutex = Mutex()
+    private val imageSendMutex = Mutex()
     private val _connection = MutableStateFlow<TransportConnection?>(null)
     override val connection = _connection.asStateFlow()
     private val _events = MutableSharedFlow<TransportEvent>(extraBufferCapacity = 32)
@@ -52,6 +65,7 @@ class BluetoothManager(context: Context) : CommunicationTransport {
 
     @Volatile private var activeSocket: BluetoothSocket? = null
     @Volatile private var serverSocket: android.bluetooth.BluetoothServerSocket? = null
+    @Volatile private var incomingImage: IncomingImage? = null
     private var listenerJob: Job? = null
     private var connectionJob: Job? = null
     private var discoveryReceiverRegistered = false
@@ -180,8 +194,56 @@ class BluetoothManager(context: Context) : CommunicationTransport {
         outbound.send(payload)
     }
 
+    override suspend fun sendImage(
+        id: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        timestamp: Long
+    ) {
+        if (_connection.value == null) throw IOException("No Bluetooth device is connected.")
+        if (mimeType != "image/jpeg" || bytes.isEmpty() || bytes.size > MAX_IMAGE_BYTES) {
+            throw IOException("Image must be a JPEG smaller than 5 MB.")
+        }
+        imageSendMutex.withLock {
+            withContext(Dispatchers.IO) {
+                outbound.send(
+                    JSONObject()
+                        .put("type", "image_start")
+                        .put("id", id)
+                        .put("fileName", fileName.take(80))
+                        .put("mimeType", mimeType)
+                        .put("timestamp", timestamp)
+                        .put("size", bytes.size)
+                )
+                var offset = 0
+                var index = 0
+                while (offset < bytes.size) {
+                    val count = minOf(IMAGE_CHUNK_SIZE, bytes.size - offset)
+                    val encoded = Base64.encodeToString(
+                        bytes.copyOfRange(offset, offset + count),
+                        Base64.NO_WRAP
+                    )
+                    outbound.send(
+                        JSONObject()
+                            .put("type", "image_chunk")
+                            .put("id", id)
+                            .put("index", index++)
+                            .put("data", encoded)
+                    )
+                    offset += count
+                }
+                outbound.send(JSONObject().put("type", "image_end").put("id", id))
+            }
+        }
+    }
+
     override suspend fun acknowledge(id: String) {
         outbound.send(JSONObject().put("type", "ack").put("id", id))
+    }
+
+    override suspend fun reportFailure(message: String) {
+        _events.emit(TransportEvent.Failure(message))
     }
 
     override suspend fun disconnect() {
@@ -190,6 +252,7 @@ class BluetoothManager(context: Context) : CommunicationTransport {
         listenerJob = null
         connectionJob?.cancel()
         connectionJob = null
+        incomingImage = null
         runCatching { serverSocket?.close() }
         serverSocket = null
         disconnectSocket()
@@ -258,6 +321,7 @@ class BluetoothManager(context: Context) : CommunicationTransport {
                 if (activeSocket === socket) {
                     activeSocket = null
                     _connection.value = null
+                    incomingImage = null
                     runCatching { socket.close() }
                 }
             }
@@ -275,6 +339,56 @@ class BluetoothManager(context: Context) : CommunicationTransport {
                         id,
                         text,
                         frame.optLong("timestamp", System.currentTimeMillis())
+                    )
+                )
+            }
+            "image_start" -> {
+                val id = frame.optString("id")
+                val fileName = frame.optString("fileName").take(80)
+                val mimeType = frame.optString("mimeType")
+                val expectedBytes = frame.optInt("size", -1)
+                if (id.isBlank() || id.length > 100 || mimeType != "image/jpeg" ||
+                    expectedBytes !in 1..MAX_IMAGE_BYTES || incomingImage != null
+                ) {
+                    throw IOException("Received an invalid or overlapping image transfer.")
+                }
+                incomingImage = IncomingImage(
+                    id = id,
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    timestamp = frame.optLong("timestamp", System.currentTimeMillis()),
+                    expectedBytes = expectedBytes
+                )
+            }
+            "image_chunk" -> {
+                val transfer = incomingImage ?: throw IOException("Received an image chunk without a transfer.")
+                if (frame.optString("id") != transfer.id || frame.optInt("index", -1) != transfer.nextChunk) {
+                    throw IOException("Received an out-of-order image chunk.")
+                }
+                val chunk = try {
+                    Base64.decode(frame.getString("data"), Base64.DEFAULT)
+                } catch (_: Exception) {
+                    throw IOException("Received an invalid image chunk.")
+                }
+                if (chunk.isEmpty() || transfer.output.size() + chunk.size > transfer.expectedBytes) {
+                    throw IOException("Received an oversized image chunk.")
+                }
+                transfer.output.write(chunk)
+                transfer.nextChunk++
+            }
+            "image_end" -> {
+                val transfer = incomingImage ?: throw IOException("Received an image end without a transfer.")
+                if (frame.optString("id") != transfer.id || transfer.output.size() != transfer.expectedBytes) {
+                    throw IOException("Image transfer was incomplete.")
+                }
+                incomingImage = null
+                _events.emit(
+                    TransportEvent.ImageReceived(
+                        id = transfer.id,
+                        fileName = transfer.fileName,
+                        mimeType = transfer.mimeType,
+                        bytes = transfer.output.toByteArray(),
+                        timestamp = transfer.timestamp
                     )
                 )
             }
@@ -318,5 +432,10 @@ class BluetoothManager(context: Context) : CommunicationTransport {
         activeSocket = null
         _connection.value = null
         runCatching { socket?.close() }
+    }
+
+    companion object {
+        private const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
+        private const val IMAGE_CHUNK_SIZE = 24 * 1024
     }
 }

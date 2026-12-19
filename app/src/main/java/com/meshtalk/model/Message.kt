@@ -6,7 +6,10 @@ data class Message(
     val content: String,
     val timestamp: Long,
     val outgoing: Boolean,
-    val status: DeliveryStatus
+    val status: DeliveryStatus,
+    val imagePath: String? = null,
+    val mimeType: String? = null,
+    val fileName: String? = null
 )
 
 enum class DeliveryStatus {

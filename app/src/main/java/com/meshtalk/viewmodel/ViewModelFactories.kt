@@ -21,7 +21,12 @@ class ChatViewModelFactory(
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(ChatViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return ChatViewModel(peerId, app.database.messageDao(), app.bluetoothRepository) as T
+            return ChatViewModel(
+                peerId,
+                app.database.messageDao(),
+                app.bluetoothRepository,
+                app.imageStorage
+            ) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }

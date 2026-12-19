@@ -7,7 +7,7 @@ MeshTalk contains two separate messaging projects:
 
 ## Android app
 
-The Android Studio project is in `app/`. It uses Kotlin, Jetpack Compose, MVVM, Room, coroutines, and a modular `CommunicationTransport` interface.
+The Android Studio project is in `app/`. It uses Kotlin, Jetpack Compose, MVVM, Room, coroutines, and a modular `CommunicationTransport` interface. It supports text and compressed photo messages over Bluetooth Classic, with no Wi-Fi required.
 
 Requirements: Android Studio, Android SDK Platform 35, JDK 17, and two Android phones running Android 8.0 (API 26) or newer. Open this repository in Android Studio, sync Gradle, then choose **Build > Build App Bundle(s) / APK(s) > Build APK(s)**. Follow the [Android pairing and test guide](README-ANDROID.md) for phone setup.
 

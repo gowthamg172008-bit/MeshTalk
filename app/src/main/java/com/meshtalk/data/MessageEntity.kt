@@ -16,7 +16,10 @@ data class MessageEntity(
     val content: String,
     val timestamp: Long,
     val outgoing: Boolean,
-    val status: String
+    val status: String,
+    val imagePath: String? = null,
+    val mimeType: String? = null,
+    val fileName: String? = null
 ) {
     fun toMessage() = Message(
         id = id,
@@ -24,6 +27,9 @@ data class MessageEntity(
         content = content,
         timestamp = timestamp,
         outgoing = outgoing,
-        status = DeliveryStatus.valueOf(status)
+        status = DeliveryStatus.valueOf(status),
+        imagePath = imagePath,
+        mimeType = mimeType,
+        fileName = fileName
     )
 }

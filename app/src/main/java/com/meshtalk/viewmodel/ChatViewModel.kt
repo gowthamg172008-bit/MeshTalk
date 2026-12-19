@@ -1,11 +1,13 @@
 package com.meshtalk.viewmodel
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.meshtalk.bluetooth.BluetoothRepository
 import com.meshtalk.bluetooth.TransportEvent
 import com.meshtalk.data.MessageDao
 import com.meshtalk.data.MessageEntity
+import com.meshtalk.data.ImageStorage
 import com.meshtalk.model.DeliveryStatus
 import com.meshtalk.model.Message
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,7 +19,8 @@ import java.util.UUID
 class ChatViewModel(
     private val peerId: String,
     private val dao: MessageDao,
-    private val bluetooth: BluetoothRepository
+    private val bluetooth: BluetoothRepository,
+    private val imageStorage: ImageStorage
 ) : ViewModel() {
     val messages = dao.observeForPeer(peerId).map { rows -> rows.map(MessageEntity::toMessage) }
     private val _error = MutableStateFlow<String?>(null)
@@ -54,6 +57,34 @@ class ChatViewModel(
             } catch (error: Exception) {
                 dao.updateOutgoingStatus(id, DeliveryStatus.FAILED.name)
                 _error.value = error.message ?: "Message could not be sent."
+            }
+        }
+    }
+
+    fun sendImage(uri: Uri) {
+        viewModelScope.launch {
+            val id = UUID.randomUUID().toString()
+            val timestamp = System.currentTimeMillis()
+            try {
+                val image = imageStorage.importImage(uri)
+                dao.insert(
+                    MessageEntity(
+                        id = id,
+                        peerId = peerId,
+                        content = "",
+                        timestamp = timestamp,
+                        outgoing = true,
+                        status = DeliveryStatus.PENDING.name,
+                        imagePath = image.path,
+                        mimeType = image.mimeType,
+                        fileName = image.fileName
+                    )
+                )
+                bluetooth.sendImage(id, image.fileName, image.mimeType, image.bytes, timestamp)
+                dao.markSent(id, DeliveryStatus.SENT.name)
+            } catch (error: Exception) {
+                dao.updateOutgoingStatus(id, DeliveryStatus.FAILED.name)
+                _error.value = error.message ?: "Image could not be sent."
             }
         }
     }
