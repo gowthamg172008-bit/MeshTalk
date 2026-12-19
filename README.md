@@ -3,7 +3,7 @@
 MeshTalk contains two separate messaging projects:
 
 - **Android app:** Android-to-Android messaging over Bluetooth Classic RFCOMM. No Wi-Fi, internet, SIM card, registration, or server is needed. Bluetooth is short-range; this is not a kilometer-range mesh.
-- **Web app:** Browser-based messaging over a shared local Wi-Fi/LAN connection through a Node.js server. It is not Bluetooth and requires the server host and phones to be on the same local network.
+- **Web app:** Browser-based messaging over a shared local Wi-Fi/LAN connection (including a phone hotspot) through a Node.js server. It is not Bluetooth and requires the server host and phones to be on the same local network. Internet access is not required.
 
 ## Android app
 
