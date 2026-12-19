@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#08111f" />
+    <title>MeshTalk</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <aside class="sidebar">
+        <header class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3v18M5.6 7.2l12.8 9.6M18.4 7.2 5.6 16.8" /></svg>
+          </div>
+          <div>
+            <h1>MeshTalk</h1>
+            <p id="networkMode">Local network</p>
+          </div>
+        </header>
+
+        <section class="profile">
+          <label for="displayName">Display name</label>
+          <div class="name-row">
+            <input id="displayName" maxlength="30" autocomplete="nickname" />
+            <button id="saveName" class="icon-button" type="button" title="Save name">
+              <svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" /></svg>
+            </button>
+          </div>
+        </section>
+
+        <section class="people">
+          <div class="section-title">
+            <span>Nearby users</span>
+            <span id="onlineCount" class="count">0</span>
+          </div>
+          <div id="userList" class="user-list"></div>
+        </section>
+      </aside>
+
+      <section class="chat">
+        <header class="chat-header">
+          <button id="menuButton" class="icon-button menu-button" type="button" title="Show users">
+            <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          </button>
+          <div>
+            <h2>Local room</h2>
+            <p id="connectionStatus"><span class="status-dot"></span> Connecting</p>
+          </div>
+        </header>
+
+        <div id="messageList" class="message-list" aria-live="polite"></div>
+        <div id="typingIndicator" class="typing-indicator"></div>
+
+        <form id="messageForm" class="composer">
+          <input id="messageInput" maxlength="4000" autocomplete="off" placeholder="Write a message…" aria-label="Message" />
+          <button id="sendButton" type="submit" class="send-button" title="Send">
+            <svg viewBox="0 0 24 24"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7Z" /></svg>
+          </button>
+        </form>
+      </section>
+    </main>
+    <div id="toast" class="toast" role="status"></div>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

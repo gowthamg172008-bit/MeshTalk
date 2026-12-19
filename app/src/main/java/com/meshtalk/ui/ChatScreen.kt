@@ -1,0 +1,174 @@
+package com.meshtalk.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.meshtalk.model.DeliveryStatus
+import com.meshtalk.model.Message
+import com.meshtalk.viewmodel.ChatViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun ChatScreen(
+    peerId: String,
+    viewModel: ChatViewModel,
+    onBack: () -> Unit,
+    onConnect: () -> Unit
+) {
+    val messages by viewModel.messages.collectAsState(initial = emptyList())
+    val connection by viewModel.connection.collectAsState()
+    val error by viewModel.error.collectAsState()
+    var draft by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    }
+
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            Column(Modifier.weight(1f)) {
+                Text(connection?.deviceName ?: peerId, fontWeight = FontWeight.Bold)
+                Text(
+                    if (connection?.deviceId == peerId) "Bluetooth connected" else "Disconnected",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (connection?.deviceId == peerId) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+                )
+            }
+            if (connection?.deviceId != peerId) TextButton(onClick = onConnect) { Text("Reconnect") }
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(messages, key = { it.id }) { message -> MessageBubble(message) }
+            if (messages.isEmpty()) {
+                item {
+                    Box(Modifier.fillMaxWidth().padding(top = 80.dp), contentAlignment = Alignment.Center) {
+                        Text("Your messages will appear here.", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f))
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Card(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    decorationBox = { inner ->
+                        if (draft.isEmpty()) Text("Write a message...", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                        inner()
+                    }
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            IconButton(
+                onClick = {
+                    viewModel.send(draft)
+                    draft = ""
+                },
+                enabled = draft.isNotBlank()
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+    error?.let { message ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissError,
+            title = { Text("Message not delivered") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = viewModel::dismissError) { Text("OK") } }
+        )
+    }
+}
+
+@Composable
+private fun MessageBubble(message: Message) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(0.82f),
+            horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start
+        ) {
+            Card(
+                shape = RoundedCornerShape(
+                    topStart = 18.dp, topEnd = 18.dp,
+                    bottomStart = if (message.outgoing) 18.dp else 5.dp,
+                    bottomEnd = if (message.outgoing) 5.dp else 18.dp
+                ),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (message.outgoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+                )
+            ) {
+                Text(
+                    message.content,
+                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                    color = if (message.outgoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Text(
+                "${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestamp))} · ${message.status.label()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
+            )
+        }
+    }
+}
+
+private fun DeliveryStatus.label() = when (this) {
+    DeliveryStatus.PENDING -> "Sending"
+    DeliveryStatus.SENT -> "Sent"
+    DeliveryStatus.RECEIVED -> "Received"
+    DeliveryStatus.CONFIRMED -> "Confirmed"
+    DeliveryStatus.FAILED -> "Failed"
+}
